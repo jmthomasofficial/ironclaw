@@ -145,7 +145,9 @@ where
             .collect();
         if let Err(error) = self.handle_claimed_terminal_states(claimed).await {
             for gate_ref in claimed_gates {
-                let _ = self.gate_store.release_terminal_claim(&gate_ref);
+                if let Err(error) = self.gate_store.release_terminal_claim(&gate_ref) {
+                    tracing::debug!(?error, "best-effort terminal claim release failed");
+                }
             }
             return Err(error);
         }
@@ -443,9 +445,15 @@ where
                 .mark_descendant_reservation_released(&record.gate_ref)
                 .map_err(map_host_error),
             Err(error) => {
-                let _ = self
+                if let Err(release_error) = self
                     .gate_store
-                    .release_descendant_reservation_claim(&record.gate_ref);
+                    .release_descendant_reservation_claim(&record.gate_ref)
+                {
+                    tracing::debug!(
+                        error = ?release_error,
+                        "best-effort descendant reservation claim release failed"
+                    );
+                }
                 Err(error)
             }
         }
@@ -563,9 +571,15 @@ where
                 }
                 Err(error) => {
                     for delivered in marked {
-                        let _ = self
+                        if let Err(undo_error) = self
                             .gate_store
-                            .undo_mark_child_delivered(&delivered.gate_ref, delivered.child_run_id);
+                            .undo_mark_child_delivered(&delivered.gate_ref, delivered.child_run_id)
+                        {
+                            tracing::debug!(
+                                error = ?undo_error,
+                                "best-effort undo of child-delivered mark failed"
+                            );
+                        }
                     }
                     return Err(error);
                 }
